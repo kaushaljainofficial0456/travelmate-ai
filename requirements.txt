@@ -1,0 +1,28 @@
+# TravelMate AI - dependencies
+# Verified against the Python 3.12.10 environment used for development.
+# pandas is deliberately NOT used (its install is broken here and the project
+# only needs plain Python data structures).
+
+# --- Agentic orchestration ---
+langgraph==1.2.25
+langchain-core==1.8.5
+
+# --- LLM provider (Gemini via LangChain) ---
+langchain-google-genai==4.5.4
+google-genai==3.6.1
+
+# --- Data / validation ---
+pydantic==2.14.4
+
+# --- Tools: HTTP research (Open-Meteo, OSM/Nominatim, OSRM) ---
+requests==2.34.2
+
+# --- Interface + PDF report ---
+streamlit==1.68.0
+reportlab==5.1.0
+
+# --- Config ---
+python-dotenv==1.2.4
+
+# --- Tests ---
+pytest==9.2.0

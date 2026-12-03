@@ -1,0 +1,1 @@
+"""TravelMate AI - models package."""
