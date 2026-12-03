@@ -302,7 +302,7 @@ python -m streamlit run app.py
 # then open http://127.0.0.1:8501
 ```
 
-The interface has one form, a live agent-activity table (real events), tabs for
+The interface has one form, tabs for
 overview / itinerary / transport / stay / budget / decisions, and a PDF download.
 
 ## 15. Testing
