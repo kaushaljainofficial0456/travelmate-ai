@@ -1,10 +1,16 @@
 # TravelMate AI — Multi-Agent Travel Planner
 
-A college project (Agentic AI) that plans a trip within a budget.
-Five agents work together and share information through a **LangGraph**
-workflow. Each agent uses its own **tools** (free public data + Python maths)
-to make decisions, so the app works **without any paid API key**.
-Google Gemini is optional and only adds a few extra travel tips.
+A college project combining **Agentic AI** and **Generative AI** that plans a
+trip within a budget.
+
+- **Agentic AI:** five agents share one state in a **LangGraph** workflow. Each
+  agent uses its own **tools** (free real data + Python maths) to decide, and the
+  budget agent can send work back to other agents (feedback loop).
+- **Generative AI (Google Gemini):** understands a trip described in plain words,
+  writes the trip story, and answers chat questions about the plan. Gemini only
+  receives the facts found by the agents (grounding), so it cannot invent prices.
+- Works **without any API key** too (offline mode: the agents still plan; only the
+  AI writing and chat are switched off).
 
 ## Files
 
@@ -41,6 +47,17 @@ destination → transport → hotel → budget ──fits──→ itinerary →
                   └──────────┴───────┘  over budget → re-plan cheaper
 ```
 
+## Generative AI features (need a free Gemini key)
+
+| Feature | What Gemini does |
+| --- | --- |
+| ✨ Describe your trip | Turns a sentence into the form fields (text → structured JSON) |
+| ✨ AI trip story | Writes a summary and one line per day from the agents' facts |
+| 💬 Ask AI | Chat about the plan, answered only from the plan's facts |
+
+The **🧠 Agent workflow** tab draws the LangGraph graph and shows how many times
+each agent ran, plus every decision it made.
+
 ## How to run
 
 ```bash
@@ -48,7 +65,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Optional: copy `.env.example` to `.env` and add a free Gemini key for extra tips.
+Optional: paste a free Gemini key (<https://aistudio.google.com/apikey>) in the
+sidebar, or copy `.env.example` to `.env` and put it there.
 
 ## Limitations
 

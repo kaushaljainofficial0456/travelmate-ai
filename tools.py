@@ -8,8 +8,9 @@ tools.py - plain Python helper functions ("tools") used by the agents.
 - wiki_about()        : short description of the place     (Wikipedia)
 - distance_km(), order_by_distance() : simple geography maths
 - transport_options(), hotel_cost() ...: cost formulas
-- ask_gemini()        : OPTIONAL, only used for extra travel tips
-All of these are free and need no API key (except Gemini).
+- ask_gemini()        : Generative AI (Google Gemini) - understands the user's
+                        words, writes the trip story and answers chat questions
+All data tools are free and need no API key. Gemini is optional.
 """
 
 import json
@@ -267,18 +268,24 @@ def hotel_cost(level, rooms, nights):
     return HOTEL_RATE[level] * rooms * nights
 
 
-# ------------------------------------------------------------------ Gemini
-def ask_gemini(prompt):
-    """OPTIONAL: send a prompt to Gemini and return the answer as JSON.
-    Only used for extra travel tips; everything else works without it."""
+# ------------------------------------------------------------- Gemini (GenAI)
+def gemini_ready():
+    """True if a Gemini API key is set (in .env or typed in the sidebar)."""
+    return bool(os.getenv("GEMINI_API_KEY"))
+
+
+def ask_gemini(prompt, as_json=True):
+    """Send a prompt to Google Gemini (generative AI).
+    as_json=True  -> answer is parsed into a Python dict/list
+    as_json=False -> answer is plain text"""
     from google import genai
 
-    key = os.getenv("GEMINI_API_KEY")
-    if not key:
+    if not gemini_ready():
         raise RuntimeError("GEMINI_API_KEY is missing. Add it to the .env file.")
-    client = genai.Client(api_key=key)
+    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
     model = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
-    reply = client.models.generate_content(
-        model=model, contents=prompt,
-        config={"response_mime_type": "application/json", "temperature": 0.3})
-    return json.loads(reply.text)
+    config = {"temperature": 0.4}
+    if as_json:
+        config["response_mime_type"] = "application/json"
+    reply = client.models.generate_content(model=model, contents=prompt, config=config)
+    return json.loads(reply.text) if as_json else reply.text.strip()

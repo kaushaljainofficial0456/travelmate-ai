@@ -8,7 +8,8 @@ Flow:
 
 Every agent is a normal Python function: it reads the shared state, uses its
 own tools (see tools.py) to make a decision, and returns only the keys it
-wants to change. Gemini is optional and only adds extra tips at the end.
+wants to change. The agents find the facts with tools; Generative AI
+(Gemini) only writes text from those facts, so the numbers stay correct.
 """
 
 import math
@@ -229,19 +230,36 @@ def itinerary_agent(state):
     if w and w["rainy_days"] >= 5:
         tips.append("Rain is likely - carry an umbrella and keep a spare day.")
 
-    # OPTIONAL: Gemini adds a few extra tips if an API key is set
+    # GENERATIVE AI: Gemini writes a friendly trip story. It gets ONLY the
+    # facts found by the agents (grounding), so it cannot invent prices.
+    facts = {"from": state["origin"], "to": state["destination"],
+             "month": state["month"], "people": state["people"],
+             "transport": state["transport"], "hotel_level": state["level"],
+             "total_cost_rs": state["total"], "budget_rs": state["budget"],
+             "weather": w, "days": plan}
     try:
-        places = [p["name"] for p in route]
-        tips += tools.ask_gemini(
-            f"Give 3 short practical travel tips (JSON list of strings) for visiting "
-            f"{places} in {state['destination']} in {state['month']}.")[:3]
-        source = "with extra tips from Gemini"
+        story = tools.ask_gemini(
+            "You are a friendly travel writer. Using ONLY these facts, write JSON "
+            '{"summary": "3-4 exciting sentences about the trip", '
+            '"day_notes": ["one short sentence per day describing the experience"], '
+            '"tips": ["3 practical tips for this trip"]}. '
+            f"Do not invent prices or new places. Facts: {facts}")
+        tips += story.get("tips", [])[:3]
+        source = "Gemini wrote the trip story"
     except Exception:
-        source = "(Gemini not used)"
+        # no Gemini: a simple template summary instead
+        story = {"summary": (f"A {days}-day {state['level'].lower()} trip from "
+                             f"{state['origin']} to {state['destination']} in "
+                             f"{state['month']} by {state['transport']['mode']}, "
+                             f"visiting {len(route) - len(left_out)} places for "
+                             f"Rs {state['total']:,} in total."),
+                 "day_notes": []}
+        source = "template summary (Gemini not connected)"
 
-    return {"itinerary": {"days": plan, "tips": tips, "left_out": left_out},
+    return {"itinerary": {"days": plan, "tips": tips, "left_out": left_out,
+                          "story": story},
             "log": [f"Itinerary agent: {days}-day plan ready, places grouped by "
-                    f"distance {source}."]}
+                    f"distance; {source}."]}
 
 
 # --------------------------------------------------------------- the graph
