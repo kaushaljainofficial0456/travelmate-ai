@@ -15,6 +15,7 @@ All of these are free and need no API key (except Gemini).
 import json
 import math
 import os
+import re
 import time
 from datetime import date
 
@@ -146,15 +147,16 @@ def wiki_attractions(dest, lat, lon, interests, count):
     Keep only places within 60 km (or, if a page has no coordinates, whose
     description names the destination, e.g. "Beach in Goa, India").
     Longer Wikipedia article = more famous place."""
-    info = "coordinates|description|info"
+    info = {"prop": "coordinates|description|info|pageimages", "pithumbsize": 400,
+            "pilimit": 50}
     searches = [{"generator": "geosearch", "ggscoord": f"{lat}|{lon}",
-                 "ggsradius": 10000, "ggslimit": 100, "prop": info}]
+                 "ggsradius": 10000, "ggslimit": 50, **info}]
     words = []
     for i in interests or ["history", "culture", "nature"]:
         words += [w for w in INTEREST_WORDS.get(i, []) if w not in words]
     for w in words[:4]:
         searches.append({"generator": "search", "gsrsearch": f"{w} {dest}",
-                         "gsrlimit": 20, "prop": info})
+                         "gsrlimit": 20, **info})
 
     found = {}
     for params in searches:
@@ -176,7 +178,9 @@ def wiki_attractions(dest, lat, lon, interests, count):
                             "entry_fee_inr": ENTRY_FEE.get(kind, 0),
                             "hours": HOURS.get(kind, 1.5),
                             "why": desc or "From Wikipedia",
-                            "lat": p_lat, "lon": p_lon, "size": p["length"]}
+                            "lat": p_lat, "lon": p_lon, "size": p["length"],
+                            "image": p.get("thumbnail", {}).get("source"),
+                            "link": "https://en.wikipedia.org/wiki/" + title.replace(" ", "_")}
     best = sorted(found.values(), key=lambda a: a["size"], reverse=True)[:count]
     for a in best:
         del a["size"]
@@ -184,11 +188,14 @@ def wiki_attractions(dest, lat, lon, interests, count):
 
 
 def wiki_about(dest):
-    """First 3 sentences of the best-matching Wikipedia article."""
+    """First 3 sentences + main photo of the best-matching Wikipedia article."""
     pages = wiki_pages({"generator": "search", "gsrsearch": dest, "gsrlimit": 1,
-                        "prop": "extracts", "exintro": 1, "explaintext": 1,
-                        "exsentences": 3})
-    return pages[0].get("extract", "") if pages else ""
+                        "prop": "extracts|pageimages", "exintro": 1, "explaintext": 1,
+                        "exsentences": 3, "pithumbsize": 1200})
+    if not pages:
+        return "", None
+    text = re.sub(r"\s*\([^)]*\)", "", pages[0].get("extract", ""))  # drop (...) parts
+    return text, pages[0].get("thumbnail", {}).get("source")
 
 
 def order_by_distance(places, lat, lon):

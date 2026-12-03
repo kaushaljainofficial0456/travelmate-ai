@@ -66,7 +66,8 @@ def destination_agent(state):
     airports = [a for a in tools.find_nearby("airport", lat, lon, km=60)
                 if "airport" in a.lower()]   # ignore small airstrips
 
-    info = {"about": tools.wiki_about(dest), "attractions": attractions,
+    about, photo = tools.wiki_about(dest)
+    info = {"about": about, "photo": photo, "attractions": attractions,
             "station": stations[0] if stations else None,
             "airport": airports[0] if airports else None}
     return {"dest_info": info, "weather": weather, "dest_coords": (lat, lon),
