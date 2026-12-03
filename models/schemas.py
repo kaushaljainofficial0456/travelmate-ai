@@ -366,7 +366,7 @@ class ItineraryActivity(BaseModel):
     block: Literal["Morning", "Afternoon", "Evening"]
     title: str
     location: str = ""
-    duration_hours: float = Field(ge=0, le=16)
+    duration_hours: float = Field(ge=0, le=72)
     cost_inr: float = Field(ge=0)
     note: str = ""
 

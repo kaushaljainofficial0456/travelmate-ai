@@ -172,7 +172,7 @@ if submitted:
         st.session_state.errors = final_state.get("errors") or []
         st.session_state.cycles = final_state.get("cycles", 0)
 
-if st.session_state.errors and st.session_state.status == "failed":
+if st.session_state.errors:
     st.error("Planning stopped: " + st.session_state.errors[-1])
 
 if not submitted:
