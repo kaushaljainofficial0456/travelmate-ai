@@ -1,8 +1,8 @@
 """
 TravelMate AI - Streamlit demonstration interface.
 
-This is an academic demo, not a product: one form, a live agent activity log
-taken from real graph events, the finished plan, and a PDF download.
+This is an academic demo, not a product: one form, the finished plan,
+and a PDF download.
 
 Run with:  streamlit run app.py
 """
@@ -105,31 +105,6 @@ with st.form("trip_form"):
     submitted = st.form_submit_button("Start planning", type="primary")
 
 
-# --------------------------------------------------------------------------- #
-# Activity log (real execution events only)
-# --------------------------------------------------------------------------- #
-
-activity_header = st.empty()
-activity_table = st.empty()
-
-
-def render_activity(events: list) -> None:
-    """Draw the live log, replacing the previous frame instead of appending."""
-    activity_header.subheader("Agent activity")
-    if not events:
-        activity_table.caption("No activity yet - press Start planning.")
-        return
-    rows = [
-        {
-            "time": event.timestamp[11:19],
-            "agent": event.agent,
-            "event": event.kind,
-            "message": event.message,
-        }
-        for event in events
-    ]
-    activity_table.dataframe(rows, width="stretch", height=340, hide_index=True)
-
 if submitted:
     try:
         request = TravelRequest(
@@ -154,17 +129,10 @@ if submitted:
         st.session_state.errors = []
         st.session_state.status = "running"
 
-        live_events: list = []
         with st.spinner("Agents are working: researching, costing and optimizing..."):
             final_state = {}
             for state in stream_planning(request):
                 final_state = state
-                events = state.get("events") or []
-                if len(events) > len(live_events):
-                    live_events = events
-                    render_activity(live_events)
-
-        render_activity(live_events)
 
         st.session_state.events = final_state.get("events") or []
         st.session_state.plan = final_state.get("final_plan")
@@ -174,9 +142,6 @@ if submitted:
 
 if st.session_state.errors:
     st.error("Planning stopped: " + st.session_state.errors[-1])
-
-if not submitted:
-    render_activity(st.session_state.events)
 
 
 # --------------------------------------------------------------------------- #
@@ -199,7 +164,7 @@ if plan is not None:
         )
 
     tabs = st.tabs(
-        ["Overview", "Itinerary", "Transport", "Stay", "Budget", "Decisions & log", "Download"]
+        ["Overview", "Itinerary", "Transport", "Stay", "Budget", "Decisions", "Download"]
     )
 
     with tabs[0]:
@@ -351,23 +316,11 @@ if plan is not None:
 
     with tabs[5]:
         st.markdown("**Reasons behind the final decisions**")
-        for reason in plan.decision_reasons:
-            st.markdown(f"- {reason}")
-        st.markdown("**Full execution log**")
-        st.dataframe(
-            [
-                {
-                    "time": event.timestamp[11:19],
-                    "agent": event.agent,
-                    "event": event.kind,
-                    "message": event.message,
-                }
-                for event in st.session_state.events
-            ],
-            width="stretch",
-            height=420,
-            hide_index=True,
-        )
+        if plan.decision_reasons:
+            for reason in plan.decision_reasons:
+                st.markdown(f"- {reason}")
+        else:
+            st.caption("No additional decision notes.")
 
     with tabs[6]:
         st.write("Download the complete plan as a PDF, including data-quality labels.")
