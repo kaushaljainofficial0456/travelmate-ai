@@ -1,13 +1,14 @@
 """
-agents.py - the four AI agents and the LangGraph workflow that connects them.
+agents.py - the AI agents and the LangGraph workflow that connects them.
 
 Flow:
     destination -> transport -> hotel -> budget --(fits)--> itinerary -> END
                        ^          ^        |
                        |__________|________| (over budget: re-plan cheaper)
 
-Every agent is a normal Python function: it reads the shared state and
-returns only the keys it wants to change.
+Every agent is a normal Python function: it reads the shared state, uses its
+own tools (see tools.py) to make a decision, and returns only the keys it
+wants to change. Gemini is optional and only adds extra tips at the end.
 """
 
 import math
@@ -33,8 +34,8 @@ class TripState(TypedDict, total=False):
     dest_info: dict          # destination agent
     dest_coords: tuple
     weather: dict
-    distance_km: float
-    transport: dict          # transport agent
+    distance_km: float       # transport agent
+    transport: dict
     transport_options: list
     cheapest_transport: bool
     level: str               # comfort level: Budget / Standard / Premium
@@ -49,35 +50,30 @@ class TripState(TypedDict, total=False):
 
 # ------------------------------------------------------------------ agent 1
 def destination_agent(state):
-    """Finds the place on the map, checks the weather and asks Gemini for
-    the best attractions that match the traveller's interests."""
-    lat, lon, full_name = tools.get_location(state["destination"])
+    """Finds the place on the map, checks the weather, finds real attractions
+    on Wikipedia and checks if there is a railway station / airport nearby."""
+    dest = state["destination"]
+    lat, lon, _ = tools.get_location(dest)
     weather = tools.get_weather(lat, lon, state["month"])
 
-    count = min(max(3, (state["days"] - 1) * 3), 12)
-    weather_text = (f"Last year in {state['month']} it was {weather['min_temp']}-"
-                    f"{weather['max_temp']} C with {weather['rain_mm']} mm rain."
-                    if weather else "")
-    prompt = f"""You are a travel expert. Destination: {state['destination']} ({full_name}).
-Travel month: {state['month']}. {weather_text}
-Traveller interests: {', '.join(state['interests']) or 'general sightseeing'}.
+    count = min(max(3, (state["days"] - 1) * 3), 12)   # about 3 places per day
+    attractions = tools.wiki_attractions(dest, lat, lon, state["interests"], count)
+    if not attractions:
+        raise ValueError(f"No tourist places found for '{dest}'. Try a bigger city "
+                         "or check the spelling.")
 
-Return JSON with these keys:
-"about": 2-3 sentences about the destination and whether {state['month']} is a good time to visit,
-"attractions": list of exactly {count} REAL, well-known tourist places in or near
-   {state['destination']} (within about 60 km), best matches to the interests first.
-   Each item: {{"name": str, "type": str, "entry_fee_inr": number per person (0 if free),
-   "hours": number of hours needed, "why": one short sentence}},
-"stay_area": best area/locality in {state['destination']} to stay for these attractions,
-"has_railway_station": true if a railway station is within 30 km of {state['destination']},
-"has_airport": true if an airport is within 60 km of {state['destination']}."""
-    info = tools.ask_gemini(prompt)
+    stations = tools.find_nearby("railway station", lat, lon, km=30)
+    airports = [a for a in tools.find_nearby("airport", lat, lon, km=60)
+                if "airport" in a.lower()]   # ignore small airstrips
 
-    return {"dest_info": info, "weather": weather,
-            "dest_coords": (lat, lon),
-            "log": [f"Destination agent: found {state['destination']} on the map, "
-                    f"checked {state['month']} weather and picked "
-                    f"{len(info['attractions'])} attractions."]}
+    info = {"about": tools.wiki_about(dest), "attractions": attractions,
+            "station": stations[0] if stations else None,
+            "airport": airports[0] if airports else None}
+    return {"dest_info": info, "weather": weather, "dest_coords": (lat, lon),
+            "log": [f"Destination agent: found {dest} on the map, checked "
+                    f"{state['month']} weather, picked {len(attractions)} attractions "
+                    f"from Wikipedia. Station: {info['station'] or 'none nearby'}, "
+                    f"airport: {info['airport'] or 'none nearby'}."]}
 
 
 # ------------------------------------------------------------------ agent 2
@@ -89,8 +85,8 @@ def transport_agent(state):
     info = state["dest_info"]
     road_km, options = tools.transport_options(
         straight, state["people"],
-        has_train=info.get("has_railway_station", True),
-        has_airport=info.get("has_airport", True))
+        has_train=info["station"] is not None,
+        has_airport=info["airport"] is not None)
 
     if state.get("cheapest_transport"):
         choice = min(options, key=lambda o: o["cost"])
@@ -112,29 +108,25 @@ def transport_agent(state):
 
 # ------------------------------------------------------------------ agent 3
 def hotel_agent(state):
-    """Prices the rooms for the current comfort level and asks Gemini for
-    real hotel names of that level in the recommended area."""
+    """Chooses the comfort level, prices the rooms and finds real hotels
+    near the attractions on OpenStreetMap."""
     level = state.get("level") or tools.starting_level(
         state["budget"], state["people"], state["days"])
     nights = max(state["days"] - 1, 1)
     cost = tools.hotel_cost(level, state["rooms"], nights)
 
     old = state.get("hotel") or {}
-    if old.get("level") == level:          # nothing changed, no need to ask again
+    if old:                                # hotels were already searched
         names = old["suggestions"]
     else:
-        area = state["dest_info"].get("stay_area", state["destination"])
-        try:
-            names = tools.ask_gemini(
-                f"Suggest 3 real {level.lower()} hotels or homestays in {area}, "
-                f"{state['destination']} costing around Rs {tools.HOTEL_RATE[level]} "
-                f"per room per night. Return a JSON list of hotel names only.")
-        except Exception:
-            names = []
+        # search near the middle of all attractions, so travel each day is short
+        places = state["dest_info"]["attractions"]
+        mid_lat = sum(p["lat"] for p in places) / len(places)
+        mid_lon = sum(p["lon"] for p in places) / len(places)
+        names = tools.find_nearby("hotel", mid_lat, mid_lon, km=8, limit=5)[:3]
 
     hotel = {"level": level, "rate": tools.HOTEL_RATE[level], "nights": nights,
-             "rooms": state["rooms"], "cost": cost, "suggestions": names[:3],
-             "area": state["dest_info"].get("stay_area", "")}
+             "rooms": state["rooms"], "cost": cost, "suggestions": names}
     return {"level": level, "hotel": hotel,
             "log": [f"Hotel agent: {level} stay, {state['rooms']} room(s) x {nights} "
                     f"night(s) x Rs {tools.HOTEL_RATE[level]:,} = Rs {cost:,}."]}
@@ -145,7 +137,7 @@ def budget_agent(state):
     """Adds up every cost. If the trip is over budget it asks the other
     agents to re-plan cheaper (cheaper transport first, then cheaper level)."""
     p, d, level = state["people"], state["days"], state["level"]
-    entry = sum(a.get("entry_fee_inr", 0) or 0 for a in state["dest_info"]["attractions"])
+    entry = sum(a["entry_fee_inr"] for a in state["dest_info"]["attractions"])
     costs = {
         "Transport": state["transport"]["cost"],
         "Hotel": state["hotel"]["cost"],
@@ -155,9 +147,8 @@ def budget_agent(state):
     }
     costs["Emergency (5%)"] = round(0.05 * sum(costs.values()))
     total = round(sum(costs.values()))
-    rounds = state.get("rounds", 0)
     update = {"costs": costs, "total": total, "fits_budget": total <= state["budget"],
-              "rounds": rounds + 1}
+              "rounds": state.get("rounds", 0) + 1}
 
     if total <= state["budget"]:
         update["log"] = [f"Budget agent: total Rs {total:,} fits the budget "
@@ -194,25 +185,62 @@ def after_budget(state):
     return "itinerary"   # nothing left to reduce
 
 
-# ------------------------------------------------------------- final step
+# ------------------------------------------------------------------ agent 5
 def itinerary_agent(state):
-    """Asks Gemini to arrange the attractions into a day-wise plan."""
-    places = [a["name"] for a in state["dest_info"]["attractions"]]
-    prompt = f"""Make a {state['days']}-day itinerary for {state['people']} people visiting
-{state['destination']} from {state['origin']} by {state['transport']['mode']}
-({state['transport']['hours']} hours one way), staying in {state['hotel']['area']}.
-Day 1 starts with arrival, the last day ends with the return journey.
-Use ONLY these places and group nearby places on the same day: {places}.
-Return JSON: {{"days": [{{"day": 1, "title": str, "plan": [list of short steps]}}],
-"tips": [3 short practical tips for {state['month']}]}}"""
+    """Orders the places by distance (nearby places on the same day), splits
+    them over the days and writes tips from the weather."""
+    lat, lon = state["dest_coords"]
+    route = tools.order_by_distance(state["dest_info"]["attractions"], lat, lon)
+    days = state["days"]
+
+    # fill each day with up to 7 hours of sightseeing (3 hours on the travel
+    # days). Go through the route nearest-first and take every place that
+    # still fits in today's hours.
+    left = list(route)
+    plan = []
+    for day in range(1, days + 1):
+        limit = 3 if day in (1, days) else 7
+        today, hours = [], 0
+        for p in list(left):
+            if hours + p["hours"] <= limit:
+                today.append(p)
+                hours += p["hours"]
+                left.remove(p)
+        steps = [f"Visit {p['name']} (~{p['hours']} h)" for p in today]
+        if not steps:
+            steps = ["Free time: explore local markets and food"]
+        if day == 1:
+            steps.insert(0, f"Travel from {state['origin']} by "
+                            f"{state['transport']['mode']} and check in")
+        if day == days:
+            steps.append(f"Check out and travel back to {state['origin']}")
+        title = " & ".join(p["name"] for p in today[:2]) or "Relax"
+        plan.append({"day": day, "title": title, "plan": steps})
+    left_out = [p["name"] for p in left]
+
+    # tips made from simple rules on the real weather data
+    tips = ["Book train/flight tickets early, prices rise close to the date."]
+    w = state.get("weather")
+    if w and w["max_temp"] >= 32:
+        tips.append("It gets hot - carry water, a cap and sunscreen.")
+    if w and w["min_temp"] <= 10:
+        tips.append("Nights are cold - pack warm clothes.")
+    if w and w["rainy_days"] >= 5:
+        tips.append("Rain is likely - carry an umbrella and keep a spare day.")
+
+    # OPTIONAL: Gemini adds a few extra tips if an API key is set
     try:
-        plan = tools.ask_gemini(prompt)
+        places = [p["name"] for p in route]
+        tips += tools.ask_gemini(
+            f"Give 3 short practical travel tips (JSON list of strings) for visiting "
+            f"{places} in {state['destination']} in {state['month']}.")[:3]
+        source = "with extra tips from Gemini"
     except Exception:
-        # simple backup: 3 places per day
-        plan = {"days": [{"day": i + 1, "title": f"Day {i + 1}",
-                          "plan": places[i * 3:(i + 1) * 3] or ["Free time / travel"]}
-                         for i in range(state["days"])], "tips": []}
-    return {"itinerary": plan, "log": ["Itinerary agent: day-wise plan ready."]}
+        source = "(Gemini not used)"
+
+    return {"itinerary": {"days": plan, "tips": tips, "left_out": left_out},
+            "log": [f"Itinerary agent: {days}-day plan ready, places grouped by "
+                    f"distance {source}."]}
 
 
 # --------------------------------------------------------------- the graph

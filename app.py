@@ -3,8 +3,6 @@ app.py - Streamlit web page for TravelMate AI.
 Run:  streamlit run app.py
 """
 
-import os
-
 import streamlit as st
 
 from agents import build_graph
@@ -12,12 +10,9 @@ from tools import MONTHS
 
 st.set_page_config(page_title="TravelMate AI", page_icon="🧭", layout="wide")
 st.title("🧭 TravelMate AI")
-st.caption("Multi-agent travel planner: Destination, Transport, Hotel and Budget "
-           "agents working together with LangGraph + Gemini.")
-
-if not os.getenv("GEMINI_API_KEY"):
-    st.error("GEMINI_API_KEY not found. Copy .env.example to .env and add your key.")
-    st.stop()
+st.caption("Multi-agent travel planner: Destination, Transport, Hotel, Budget and "
+           "Itinerary agents working together with LangGraph, using free real data "
+           "(OpenStreetMap, Wikipedia, Open-Meteo).")
 
 # ------------------------------------------------------------------ form
 with st.form("trip"):
@@ -82,7 +77,8 @@ if r:
             st.caption(f"Real weather of {r['month']} last year (Open-Meteo).")
         st.markdown("**Attractions**")
         st.dataframe([{"Place": x["name"], "Type": x["type"], "Hours": x["hours"],
-                       "Entry (Rs/person)": x["entry_fee_inr"], "Why": x["why"]}
+                       "Entry (Rs/person, approx)": x["entry_fee_inr"],
+                       "About": x["why"]}
                       for x in info["attractions"]], hide_index=True)
 
     with t2:
@@ -90,22 +86,26 @@ if r:
             st.markdown(f"#### Day {d['day']}: {d['title']}")
             for s in d["plan"]:
                 st.write("• " + s)
+        if r["itinerary"]["left_out"]:
+            st.caption("Not enough days for: " + ", ".join(r["itinerary"]["left_out"]))
         if r["itinerary"].get("tips"):
             st.markdown("#### Tips")
             for tip in r["itinerary"]["tips"]:
                 st.write("💡 " + tip)
 
     with t3:
-        st.markdown(f"Road distance: about **{r['distance_km']} km**")
+        st.markdown(f"Road distance: about **{r['distance_km']} km** · Nearest station: "
+                    f"{info['station'] or 'none'} · Nearest airport: {info['airport'] or 'none'}")
         st.dataframe([{"Mode": o["mode"], "Return cost (Rs)": o["cost"],
                        "Hours (one way)": o["hours"],
                        "Chosen": "✅" if o["mode"] == r["transport"]["mode"] else ""}
                       for o in r["transport_options"]], hide_index=True)
         h = r["hotel"]
-        st.markdown(f"**Stay:** {h['level']} level in {h['area']} — {h['rooms']} room(s) × "
+        st.markdown(f"**Stay:** {h['level']} level — {h['rooms']} room(s) × "
                     f"{h['nights']} night(s) × Rs {h['rate']:,} = **Rs {h['cost']:,}**")
         if h["suggestions"]:
-            st.write("Suggested places: " + ", ".join(h["suggestions"]))
+            st.write("Real hotels near the attractions (OpenStreetMap): "
+                     + ", ".join(h["suggestions"]))
 
     with t4:
         rows = [{"Item": k, "Cost (Rs)": round(v)} for k, v in r["costs"].items()]
